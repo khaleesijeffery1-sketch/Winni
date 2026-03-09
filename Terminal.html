@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+<title>Ultimate AI Trading Bot</title>
+
+<!-- Libraries -->
+<script src="https://cdn.jsdelivr.net/npm/@deriv/deriv-api/dist/DerivAPIBasic.js"></script>
+<script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body{margin:0;font-family:Arial;background:#0b1220;color:white;}
+.sidebar{position:fixed;width:220px;height:100vh;background:#020617;padding:20px;}
+.sidebar h2{color:#22c55e;margin-bottom:20px;}
+.sidebar a{display:block;color:white;text-decoration:none;padding:10px;margin:8px 0;border-radius:6px;}
+.sidebar a:hover{background:#1e293b;}
+.main{margin-left:240px;padding:20px;}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:20px;}
+.card{background:#111827;padding:15px;border-radius:10px;}
+.card h3{margin:0;font-size:14px;color:#9ca3af;}
+.card p{font-size:18px;margin-top:5px;transition: all 0.3s ease;}
+.chart{height:350px;background:#020617;border-radius:10px;margin-bottom:20px;position:relative;}
+.controls{background:#111827;padding:15px;border-radius:10px;margin-bottom:20px;}
+button{padding:10px 18px;border:none;border-radius:20px;margin-right:8px;cursor:pointer;}
+.start{background:#22c55e;color:white;}
+.stop{background:#ef4444;color:white;}
+.log{background:#020617;height:150px;overflow:auto;padding:10px;border-radius:10px;font-size:12px;margin-top:10px;}
+table{width:100%;font-size:12px;border-collapse: collapse;}
+table td, table th{border:1px solid #334155;padding:5px;text-align:center;}
+.signal-indicator{position:absolute;top:10px;right:10px;background:#111827;padding:8px 12px;border-radius:10px;color:white;font-size:14px;font-weight:bold;animation: blink 1s infinite;}
+@keyframes blink{0%,50%,100%{opacity:1;}25%,75%{opacity:0.4;}}
+@media (max-width:700px){.sidebar{display:none;}.main{margin-left:0;}.cards{grid-template-columns:repeat(2,1fr);}}
+input{background:#111827;color:white;border:1px solid #334155;padding:6px;border-radius:6px;width:200px;}
+canvas{background:#111827;border-radius:10px;margin-bottom:20px;}
+</style>
+</head>
+
+<body>
+
+<div class="sidebar">
+<h2>BOT SYSTEM</h2>
+<a href="#">Dashboard</a>
+<a href="#">Trades</a>
+<a href="#">Strategies</a>
+<a href="#">Risk Control</a>
+<a href="#">Settings</a>
+</div>
+
+<div class="main">
+<h1>Ultimate AI Predictive Dashboard</h1>
+
+<div class="controls">
+<h3>Enter API Token</h3>
+<input type="text" id="apiTokenInput" placeholder="Enter API Token">
+<button class="start" onclick="saveToken()">Save & Connect</button>
+<p id="status">Status: Not Connected</p>
+</div>
+
+<div class="cards">
+<div class="card"><h3>Balance</h3><p id="balance">$0</p></div>
+<div class="card"><h3>Profit</h3><p id="profit">$0</p></div>
+<div class="card"><h3>Trades</h3><p id="trades">0</p></div>
+<div class="card"><h3>Win Rate</h3><p id="winrate">0%</p></div>
+</div>
+
+<div class="controls">
+<h3>Bot Controls</h3>
+<select id="strategy">
+<option value="trend">Trend</option>
+<option value="reversal">Reversal</option>
+<option value="breakout">Breakout</option>
+</select>
+<input type="number" id="stake" value="1" style="width:60px"> Stake
+<input type="number" id="maxloss" value="20" style="width:60px"> Max Loss
+<br><br>
+<button class="start" onclick="startBot()">Start Bot</button>
+<button class="stop" onclick="stopBot()">Stop Bot</button>
+</div>
+
+<div class="chart" id="chart">
+<div class="signal-indicator" id="signalIndicator">Signal: -</div>
+</div>
+
+<h3>AI Confidence Graph</h3>
+<canvas id="confidenceChart" height="150"></canvas>
+
+<h3>Strategy Performance Heatmap</h3>
+<canvas id="heatmapChart" height="100"></canvas>
+
+<h3>Trade History</h3>
+<table>
+<thead>
+<tr><th>Time</th><th>Type</th><th>Result</th><th>Profit</th></tr>
+</thead>
+<tbody id="tradehistory"></tbody>
+</table>
+
+<div class="card">
+<h3>Activity Log</h3>
+<div class="log" id="log">Bot ready...</div>
+</div>
+
+<script>
+let api, connection;
+let running=false;
+let profit=0, trades=0, wins=0;
+let prices=[];
+let chart, candleSeries, markers=[];
+let lastSignal=null;
+let token="";
+let candleBuffer=[];
+let confidenceData=[];
+let strategyStats={trend:{wins:0,total:0},reversal:{wins:0,total:0},breakout:{wins:0,total:0}};
+let botInterval=null;
+
+window.onload=function(){
+    let savedToken=localStorage.getItem("derivToken")
+    if(savedToken){document.getElementById("apiTokenInput").value=savedToken; saveToken();}
+    initCharts();
+}
+
+function log(msg){document.getElementById("log").innerHTML+=msg+"<br>"; document.getElementById("log").scrollTop=document.getElementById("log").scrollHeight;}
+
+function saveToken(){
+    token=document.getElementById("apiTokenInput").value.trim();
+    if(token===""){alert("Enter a valid token"); return;}
+    localStorage.setItem("derivToken",token);
+    connectBot();
+}
+
+async function connectBot(){
+    try{
+        connection=new WebSocket("wss://ws.derivws.com/websockets/v3?app_id=1089");
+        api=new DerivAPIBasic({connection});
+        await api.authorize(token);
+        document.getElementById("status").innerText="Status: Connected";
+        let bal=await api.balance();
+        document.getElementById("balance").innerText="$"+parseFloat(bal.balance.balance).toFixed(2);
+        log("Connected to Deriv API");
+    } catch(err){
+        log("Connection error: "+err.message);
+    }
+}
+
+function initCharts(){
+    chart=LightweightCharts.createChart(document.getElementById("chart"),{height:350});
+    candleSeries=chart.addCandlestickSeries({
+        upColor:'#22c55e', borderUpColor:'#22c55e', wickUpColor:'#22c55e',
+        downColor:'#ef4444', borderDownColor:'#ef4444', wickDownColor:'#ef4444'
+    });
+
+    // Confidence chart
+    let ctx=document.getElementById("confidenceChart").getContext("2d");
+    window.confidenceChart=new Chart(ctx,{
+        type:'line',
+        data:{labels:[],datasets:[{label:'AI Confidence %',data:[],borderColor:'#22c55e',backgroundColor:'rgba(34,197,94,0.3)',fill:true}]},
+        options:{responsive:true,plugins:{legend:{display:true}},scales:{y:{min:0,max:100}}}
+    });
+
+    // Heatmap chart
+    let ctx2=document.getElementById("heatmapChart").getContext("2d");
+    window.heatmapChart=new Chart(ctx2,{
+        type:'bar',
+        data:{labels:['Trend','Reversal','Breakout'],datasets:[{label:'Win Rate %',data:[0,0,0],backgroundColor:['#22c55e','#3b82f6','#facc15']}]},
+        options:{indexAxis:'y',responsive:true,plugins:{legend:{display:false}},scales:{x:{min:0,max:100}}}
+    });
+}
+
+async function getTick(){
+    try{
+        let tick = await api.ticks("R_100");
+        let price = tick.tick.quote;
+        prices.push(price);
+        updateCandles(price);
+        return price;
+    } catch(err){log("Tick error: "+err.message);}
+}
+
+function updateCandles(price){
+    candleBuffer.push(price);
+    if(candleBuffer.length>=5){
+        let open=candleBuffer[0];
+        let close=candleBuffer[candleBuffer.length-1];
+        let high=Math.max(...candleBuffer);
+        let low=Math.min(...candleBuffer);
+        let time=Math.floor(Date.now()/1000);
+        candleSeries.update({time,open,high,low,close});
+        candleBuffer=[];
+        let prediction=aiPredict();
+        if(prediction.signal && prediction.signal!==lastSignal){
+            updateSignalIndicator(prediction);
+        }
+    }
+}
+
+function updateSignalIndicator(prediction){
+    let indicatorEl=document.getElementById("signalIndicator");
+    let opacity=Math.min(1, Math.max(0.4, prediction.confidence/100));
+    indicatorEl.innerText=`${prediction.signal} ${prediction.confidence.toFixed(0)}%`;
+    indicatorEl.style.color=prediction.signal==='CALL'?'#22c55e':'#ef4444';
+    indicatorEl.style.opacity=opacity;
+    lastSignal=prediction.signal;
+    log(`AI Prediction: ${prediction.signal} ${prediction.confidence.toFixed(0)}%`);
+
+    // Update confidence chart
+    confidenceData.push(prediction.confidence);
+    if(confidenceData.length>30) confidenceData.shift();
+    window.confidenceChart.data.labels=confidenceData.map((_,i)=>i+1);
+    window.confidenceChart.data.datasets[0].data=confidenceData;
+    window.confidenceChart.update();
+}
+
+function startBot(){
+    if(!token){alert("Enter API token first"); return;}
+    running=true;
+    log("Bot started");
+    botInterval=setInterval(botLoop,3000);
+}
+
+function stopBot(){
+    running=false;
+    if(botInterval) clearInterval(botInterval);
+    log("Bot stopped");
+    document.getElementById("status").innerText="Stopped";
+}
+
+async function botLoop(){
+    if(!running) return;
+    let price=await getTick();
+    let prediction=aiPredict();
+    if(prediction.signal) trade(prediction.signal);
+}
+
+function aiPredict(){
+    if(prices.length<5) return {signal:null, confidence:0};
+    let last5=prices.slice(-5);
+    let avg=last5.reduce((a,b)=>a+b,0)/last5.length;
+    let momentum=last5[4]-last5[0];
+    let confidence=Math.min(100, Math.abs(momentum/avg*200));
+    let signal=null;
+    let strategy=document.getElementById("strategy").value;
+    if(strategy==="trend") signal=momentum>0?"CALL":"PUT";
+    if(strategy==="reversal") signal=momentum>0?"PUT":"CALL";
+    if(strategy==="breakout"){
+        let high=Math.max(...last5);
+        let low=Math.min(...last5);
+        if(last5[4]>high) signal="CALL";
+        if(last5[4]<low) signal="PUT";
+    }
+    return {signal, confidence};
+}
+
+async function trade(direction){
+    let stake=parseFloat(document.getElementById("stake").value);
+    let strategy=document.getElementById("strategy").value;
+
+    try{
+        let contract=await api.buyContract({
+            contract_type: direction,
+            symbol: "R_100",
+            amount: stake,
+            currency: "USD",
+            duration: 1,
+            duration_unit: "m"
+        });
+
+        log(`Bought ${direction} contract for $${stake}`);
+
+        contract.on('proposal_open_contract', open=>{
+            log(`Contract started: ${JSON.stringify(open)}`);
+        });
+
+        contract.on('contract', result=>{
+            let win=result.profit>0;
+            updateTrade(direction, win, stake, strategy, result.profit);
+        });
+
+    } catch(err){log("Trade error: "+err.message);}
+}
+
+function updateTrade(type, win, stake, strategy, realProfit){
+    trades++;
+    profit+=realProfit;
+    if(win) wins++;
+    strategyStats[strategy].total++;
+    if(win) strategyStats[strategy].wins++;
+
+    document.getElementById("profit").innerText="$"+profit.toFixed(2);
+    document.getElementById("trades").innerText=trades;
+    document.getElementById("winrate").innerText=Math.round((wins/trades)*100)+"%";
+
+    let row=document.createElement("tr");
+    row.innerHTML=`<td>${new Date().toLocaleTimeString()}</td><td>${type}</td><td>${win?"WIN":"LOSS"}</td><td>$${realProfit.toFixed(2)}</td>`;
+    document.getElementById("tradehistory").appendChild(row);
+
+    if(profit<-parseFloat(document.getElementById("maxloss").value)){
+        log("Risk stop triggered");
+        stopBot();
+    }
+
+    // Update heatmap
+    let data=[];
+    for(let s of ['trend','reversal','breakout']){
+        let stat=strategyStats[s];
+        data.push(stat.total?Math.round(stat.wins/stat.total*100):0);
+    }
+    window.heatmapChart.data.datasets[0].data=data;
+    window.heatmapChart.update();
+}
+</script>
+
+</body>
+</html>

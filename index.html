@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+<title>Frost Bot Login</title>
+
+<style>
+
+body{
+background: linear-gradient(#c7d5ea,#9fb3d1);
+font-family: Arial;
+display:flex;
+justify-content:center;
+align-items:center;
+height:100vh;
+}
+
+.box{
+background:white;
+padding:30px;
+border-radius:15px;
+width:320px;
+text-align:center;
+box-shadow:0 10px 20px rgba(0,0,0,0.2);
+}
+
+h2{
+letter-spacing:5px;
+color:#3a6ea5;
+}
+
+input{
+width:90%;
+padding:12px;
+border-radius:25px;
+border:1px solid #ccc;
+margin-top:15px;
+}
+
+button{
+margin-top:20px;
+padding:12px 25px;
+border-radius:25px;
+border:none;
+background:#5a87d8;
+color:white;
+font-size:15px;
+cursor:pointer;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="box">
+
+<h2>FROST BOT</h2>
+<p>Automation Access</p>
+
+<input type="text" id="key" placeholder="Enter access key">
+
+<br>
+
+<button onclick="unlock()">Unlock Terminal</button>
+
+</div>
+
+<script>
+
+function unlock(){
+
+let key = document.getElementById("key").value;
+
+if(key === "1234"){
+
+window.location.href = "terminal.html";
+
+}
+
+else{
+
+alert("Invalid Access Key");
+
+}
+
+}
+
+</script>
+
+</body>
+
+</html>
